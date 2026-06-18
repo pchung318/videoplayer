@@ -31,6 +31,7 @@
 #include "readerInterface.h"
 #include "yuvReader.h"
 #include "yuvReaderMmap.h"
+#include "y4mReader.h"
 #include "playlistReader.h"
 
 #include "mainwindow.h"
@@ -122,6 +123,7 @@ usage()
 	printf("\n");
 	printf("\nSupported file formats:");
 	printf("\n");
+	printf("\n  .y4m          YUV4MPEG2 4:2:0 8/10 bit planar");
 	printf("\n  .i420         4:2:0 YUV 8 bit planar");
 	printf("\n  .yv12         4:2:0 YVU 8 bit planar");
 	printf("\n  .420p         4:2:0 YUV 8 bit planar");
@@ -226,7 +228,7 @@ parseCommandLine(int argc, char **argv, GLvideo_params& vp, Transport_params& tp
 		("osdstate",      (int&)vp.osd_bot,               "OSD initial state")
 		("caption",       vp.caption,                     "OSD Caption text")
 #endif
-		("filetype,t",    tp.fileType,                    "Force file type\n[i420|yv12|uyvy|v210|v216]")
+		("filetype,t",    tp.fileType,                    "Force file type\n[y4m|i420|yv12|uyvy|v210|v216]")
 		("full,f",        qt.start_fullscreen,            "Start in full screen mode")
 		("hidemouse",     qt.hidemouse,                   "Never show the mouse pointer")
 		("help",          opt_help, false,                "Show usage information")
@@ -261,7 +263,7 @@ parseCommandLine(int argc, char **argv, GLvideo_params& vp, Transport_params& tp
 	}
 #endif
 
-	QString known_extensions("i420 yv12 420p 422p 444p uyvy v216 v210 16p4 16p2 16p0 10p4 10p2 10p0 plst");
+	QString known_extensions("y4m i420 yv12 420p 422p 444p uyvy v216 v210 16p4 16p2 16p0 10p4 10p2 10p0 plst");
 
 	if (!tp.fileType.isEmpty()) {
 		if(known_extensions.contains(tp.fileType.toLower(), Qt::CaseInsensitive))
@@ -307,6 +309,14 @@ int main(int argc, char **argv)
 #ifdef Q_OS_LINUX
 	XInitThreads();
 #endif
+
+	bool src_fps_specified = false;
+	for (int i = 1; i < argc; ++i) {
+		QString arg(argv[i]);
+		if (arg == "--fps" || arg.startsWith("--fps=")) {
+			src_fps_specified = true;
+		}
+	}
 
 	/* QApplication will munge argc/argv, needs to be called before
 	 * parseCommandLine. Eg, useful for X11's -display :0 convention */
@@ -358,8 +368,8 @@ int main(int argc, char **argv)
 	t_params.frame_num_first = 0;
 	t_params.frame_num_last = -1;
 	/* in case these aren't specified, assume a 1:1 mapping */
-	t_params.vdu_fps = 1.;
-	t_params.src_fps = 1.;
+	t_params.src_fps = -1.;
+	t_params.vdu_fps = -1.;
 	t_params.read_ahead = 16;
 	t_params.lru_cache = 16;
 
@@ -375,6 +385,18 @@ int main(int argc, char **argv)
 	//override settings with command line
 	if (parseCommandLine(argc, argv, vr_params, t_params, qt_params, misc_params) == false) {
 		return -1;
+	}
+	if (getenv("VIDEOPLAYER_DEBUG_GEOMETRY")) {
+		fprintf(stderr,
+		        "params zoom_1to1=%d zoom=%f width=%u height=%u fullscreen=%d filetype=%s src_fps=%f vdu_fps=%f\n",
+		        vr_params.zoom_1to1,
+		        vr_params.zoom,
+		        t_params.videoWidth,
+		        t_params.videoHeight,
+		        qt_params.start_fullscreen,
+		        t_params.fileType.toLatin1().constData(),
+		        t_params.src_fps,
+		        t_params.vdu_fps);
 	}
 
 	if (t_params.file_names.empty()) {
@@ -405,6 +427,16 @@ int main(int argc, char **argv)
 			readers.push_back(r);
 			continue;
 		}
+		if(t_params.fileType.toLower() == "y4m") {
+			Y4MReader *r = new Y4MReader();
+			r->setInterlacedSource(t_params.interlaced_source);
+			r->setFileName(*it);
+			if (src_fps_specified) {
+				r->setFPS(t_params.src_fps);
+			}
+			readers.push_back(r);
+			continue;
+		}
 #if 0
 		YUVReaderMmap *r = new YUVReaderMmap();
 #else
@@ -417,7 +449,9 @@ int main(int argc, char **argv)
 		r->setFileType(t_params.fileType);
 		r->setFileName(*it);
 		r->setInterlacedSource(t_params.interlaced_source);
-		r->setFPS(t_params.src_fps);
+		if (src_fps_specified) {
+			r->setFPS(t_params.src_fps);
+		}
 		r->setSAR(t_params.sar_n, t_params.sar_d);
 
 		readers.push_back(r);
@@ -427,6 +461,9 @@ int main(int argc, char **argv)
 	//object controlling the video playback 'transport'
 	VideoTransportQT vt(readers, t_params.frame_num_first, t_params.frame_num_last, t_params.read_ahead, t_params.lru_cache);
 	//vt.setRepeats(t_params.frame_repeats);
+	if (t_params.vdu_fps <= 0.) {
+		t_params.vdu_fps = readers.empty() ? 1.0 : readers.front()->getFPS(0);
+	}
 	vt.setVDUfps(t_params.vdu_fps);
 	vt.setSteppingIgnoreInterlace(!vr_params.deinterlace);
 
@@ -492,7 +529,11 @@ int main(int argc, char **argv)
 	}
 	vt.setLooping(t_params.looping);
 
-	window->show();
+	if (qt_params.start_fullscreen) {
+		window->showFullScreen();
+	} else {
+		window->show();
+	}
 	/* app.exec will run until the mainwindow terminates */
 	app.exec();
 

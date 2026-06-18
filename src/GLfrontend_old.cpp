@@ -27,6 +27,7 @@
 #include <QTime>
 #include <QThread>
 #include <stdio.h>
+#include <stdlib.h>
 #include <math.h>
 
 #include <algorithm>
@@ -48,7 +49,9 @@
 #define DEBUG 0
 
 static int chooseShader(VideoData *video_data, GLvideo_params& params);
-static void updateShaderVars(int program, VideoData *video_data, float colour_matrix[4][4]);
+static void updateShaderVars(int program, VideoData *video_data, float colour_matrix[4][4],
+                             float frag_origin_x, float frag_origin_y,
+                             float frag_size_x, float frag_size_y);
 
 using namespace GLvideo;
 using namespace std;
@@ -305,6 +308,9 @@ void render(VideoData *vd, GLuint shader_prog)
 		 * which can access texture[idx] */
 		glActiveTexture(GL_TEXTURE0 + i);
 		glBindTexture(GL_TEXTURE_RECTANGLE_ARB, *vd->gl_data.plane[i].data);
+		glMatrixMode(GL_TEXTURE);
+		glLoadIdentity();
+		glMatrixMode(GL_MODELVIEW);
 		GLuint loc = glGetUniformLocationARB(shader_prog, texture_names[i]);
 		glUniform1iARB(loc, i);
 	}
@@ -335,21 +341,23 @@ void render(VideoData *vd, GLuint shader_prog)
 	unsigned width = vd->data.plane[0].width * vd->gl_data.sar;
 	unsigned height = vd->data.plane[0].height;
 
+	glActiveTexture(GL_TEXTURE0);
+
 	/* NB, colours below are as a diagnostic to show when texturing has failed */
 	glBegin(GL_QUADS);
-		glTexCoord2i(0, tex_height);
+		glMultiTexCoord2i(GL_TEXTURE0, 0, tex_height);
 		glColor3f(1., 0., 0.);
 		glVertex2i(0, 0);
 
-		glTexCoord2i(tex_width, tex_height);
+		glMultiTexCoord2i(GL_TEXTURE0, tex_width, tex_height);
 		glColor3f(0., 1., 0.);
 		glVertex2i(width, 0);
 
-		glTexCoord2i(tex_width, 0);
+		glMultiTexCoord2i(GL_TEXTURE0, tex_width, 0);
 		glColor3f(0., 0., 1.);
 		glVertex2i(width, height);
 
-		glTexCoord2i(0, 0);
+		glMultiTexCoord2i(GL_TEXTURE0, 0, 0);
 		glColor3f(0., 0., 0.);
 		glVertex2i(0, height);
 	glEnd();
@@ -447,8 +455,8 @@ void GLfrontend_old::render()
 			/* calculate a new zoom if filling: expand or shrink the video to
 			 * fit the viewport */
 			if (!params.zoom_1to1) {
-				float source_aspect = video_data_width / video_data_height;
-				float display_aspect = vp_width / vp_height;
+				float source_aspect = (float)video_data_width / (float)video_data_height;
+				float display_aspect = (float)vp_width / (float)vp_height;
 				if (display_aspect > source_aspect) {
 					zoom = (float)vp_height / video_data_height;
 				}
@@ -460,6 +468,22 @@ void GLfrontend_old::render()
 			/* determine bounding box to limit pan and scan action */
 			int video_scaled_width = video_data_width * zoom;
 			int video_scaled_height = video_data_height * zoom;
+			static int debug_geometry_frames = 0;
+			if (getenv("VIDEOPLAYER_DEBUG_GEOMETRY") && debug_geometry_frames++ < 20) {
+				fprintf(stderr,
+				        "geometry frame=%lu zoom_1to1=%d viewport=%dx%d video=%dx%d zoom=%f scaled=%dx%d pan=%d,%d\n",
+				        video_data->frame_number,
+				        params.zoom_1to1,
+				        vp_width,
+				        vp_height,
+				        video_data_width,
+				        video_data_height,
+				        zoom,
+				        video_scaled_width,
+				        video_scaled_height,
+				        params.pan_x,
+				        params.pan_y);
+			}
 			int pan_x_limit = max(0, (video_scaled_width - vp_width) / 2);
 			int pan_y_limit = max(0, (video_scaled_height - vp_height) / 2);
 			params.pan_x = max(-pan_x_limit, min(pan_x_limit, params.pan_x));
@@ -474,7 +498,11 @@ void GLfrontend_old::render()
 			//update the uniform variables in the fragment shader
 			perfTimer.restart();
 			int currentShader = chooseShader(video_data, params);
-			updateShaderVars(programs[currentShader], video_data, colour_matrix);
+			float frag_origin_x = vp_x_left + params.pan_x + vp_x_centre - zoom * video_x_centre;
+			float frag_origin_y = vp_y_bot - params.pan_y + vp_y_centre - zoom * video_y_centre;
+			updateShaderVars(programs[currentShader], video_data, colour_matrix,
+			                 frag_origin_x, frag_origin_y,
+			                 video_scaled_width, video_scaled_height);
 			addStat(stats, "UpdateVars", perfTimer.elapsed(), "ms");
 
 			if (params.deinterlace) {
@@ -552,7 +580,9 @@ chooseShader(VideoData *video_data, GLvideo_params& params)
 }
 
 static void
-updateShaderVars(int program, VideoData *video_data, float colour_matrix[4][4])
+updateShaderVars(int program, VideoData *video_data, float colour_matrix[4][4],
+                 float frag_origin_x, float frag_origin_y,
+                 float frag_size_x, float frag_size_y)
 {
 	if (DEBUG)
 		printf("Updating fragment shader variables\n");
@@ -582,6 +612,27 @@ updateShaderVars(int program, VideoData *video_data, float colour_matrix[4][4])
 
 	i = glGetUniformLocationARB(program, "CVsubsample");
 	glUniform1fARB(i, chroma_v_subsample);
+
+	i = glGetUniformLocationARB(program, "video_width");
+	glUniform1fARB(i, video_data->data.plane[0].width * video_data->gl_data.sar);
+
+	i = glGetUniformLocationARB(program, "video_height");
+	glUniform1fARB(i, video_data->data.plane[0].height);
+
+	i = glGetUniformLocationARB(program, "debug_texcoord");
+	glUniform1fARB(i, getenv("VIDEOPLAYER_DEBUG_TEXCOORD") ? 1.0f : 0.0f);
+
+	i = glGetUniformLocationARB(program, "use_fragcoord_texcoord");
+	glUniform1fARB(i, 1.0f);
+
+	i = glGetUniformLocationARB(program, "frag_origin");
+	glUniform2fARB(i, frag_origin_x, frag_origin_y);
+
+	i = glGetUniformLocationARB(program, "frag_size");
+	glUniform2fARB(i, frag_size_x, frag_size_y);
+
+	i = glGetUniformLocationARB(program, "ytex_size");
+	glUniform2fARB(i, video_data->gl_data.plane[0].width, video_data->gl_data.plane[0].height);
 
 	i = glGetUniformLocationARB(program, "colour_matrix");
 	glUniformMatrix4fvARB(i, 1, true, (float*) colour_matrix);

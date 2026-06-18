@@ -27,6 +27,7 @@
 #ifndef GLVIDEO_RT_H_
 #define GLVIDEO_RT_H_
 
+#include <QTime>
 #include <QThread>
 
 class GLvideo_rtAdaptor;
@@ -40,13 +41,23 @@ public:
 
 	GLvideo_rt(GLvideo_rtAdaptor* gl, VideoTransport *vt, GLvideo_params& params, GLfrontend_old* frontend);
 	~GLvideo_rt();
+	void init();
+	void renderFrame();
 	void resizeViewport(int w, int h);
 	void run();
+	void stopRendering();
 
 private:
+	bool initialized;
 	bool doRendering;
 	int viewport_width;
 	int viewport_height;
+	QTime fps_timer;
+	int fps_avg_period_actual;
+	int fps_avg_period_effective;
+	int fps_avg_period_effective_start;
+	int fps_avg_period_actual_start;
+	int fps_period_start;
 
 	GLvideo_rtAdaptor *gl; /* widget/interface providing a GL context */
 

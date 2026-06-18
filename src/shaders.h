@@ -20,6 +20,9 @@ static const char
 	    "uniform sampler2DRect Ytex;\n"
 	    "uniform sampler2DRect Utex,Vtex;\n"
 	    "uniform float CHsubsample, CVsubsample;\n"
+	    "uniform float video_width, video_height, debug_texcoord;\n"
+	    "uniform float use_fragcoord_texcoord;\n"
+	    "uniform vec2 frag_origin, frag_size, ytex_size;\n"
 
 	    "uniform mat4 colour_matrix;\n"
 
@@ -27,9 +30,18 @@ static const char
 	    " float nx,ny;\n"
 	    " vec4 yuv;\n"
 
-	    " nx=gl_TexCoord[0].x;\n"
-	    " ny=gl_TexCoord[0].y;\n"
-
+	    " if (debug_texcoord > 0.5) {\n"
+	    "  gl_FragColor = vec4(clamp(gl_FragCoord.x / 1920.0, 0.0, 1.0), clamp(gl_FragCoord.y / 1080.0, 0.0, 1.0), 0.0, 1.0);\n"
+	    "  return;\n"
+	    " }\n"
+	    " if (use_fragcoord_texcoord > 0.5) {\n"
+	    "  vec2 local = (gl_FragCoord.xy - frag_origin) / frag_size;\n"
+	    "  nx = local.x * ytex_size.x;\n"
+	    "  ny = (1.0 - local.y) * ytex_size.y;\n"
+	    " } else {\n"
+	    "  nx=gl_TexCoord[0].x;\n"
+	    "  ny=gl_TexCoord[0].y;\n"
+	    " }\n"
 	    " yuv[0]=texture2DRect(Ytex,vec2(nx,ny)).r;\n"
 	    " yuv[1]=texture2DRect(Utex,vec2(nx/CHsubsample, ny/CVsubsample)).r;\n"
 	    " yuv[2]=texture2DRect(Vtex,vec2(nx/CHsubsample, ny/CVsubsample)).r;\n"
@@ -49,6 +61,9 @@ static const char
 	    "uniform sampler2DRect Ytex;\n"
 	    "uniform sampler2DRect Utex,Vtex;\n"
 	    "uniform float CHsubsample, CVsubsample;\n"
+	    "uniform float video_width, video_height, debug_texcoord;\n"
+	    "uniform float use_fragcoord_texcoord;\n"
+	    "uniform vec2 frag_origin, frag_size, ytex_size;\n"
 
 	    "uniform float  field;\n"
 
@@ -59,8 +74,18 @@ static const char
 	    " float chroma_x, chroma_y, chroma_y_orig;\n"
 	    " vec3 yuv;\n"
 
-	    " luma_x = gl_TexCoord[0].x;\n"
-	    " luma_y_orig = gl_TexCoord[0].y;\n"
+	    " if (debug_texcoord > 0.5) {\n"
+	    "  gl_FragColor = vec4(clamp(gl_FragCoord.x / 1920.0, 0.0, 1.0), clamp(gl_FragCoord.y / 1080.0, 0.0, 1.0), 0.0, 1.0);\n"
+	    "  return;\n"
+	    " }\n"
+	    " if (use_fragcoord_texcoord > 0.5) {\n"
+	    "  vec2 local = (gl_FragCoord.xy - frag_origin) / frag_size;\n"
+	    "  luma_x = local.x * ytex_size.x;\n"
+	    "  luma_y_orig = (1.0 - local.y) * ytex_size.y;\n"
+	    " } else {\n"
+	    "  luma_x = gl_TexCoord[0].x;\n"
+	    "  luma_y_orig = gl_TexCoord[0].y;\n"
+	    " }\n"
 	    /* luma_y is the nearest Y texel-centre above or co-sited with luma_y_orig
 	     * taking into account that in interlaced (ppf) video, there is a vertical
 	     * seperation of 2 between adjacent lines belonging to the same field */

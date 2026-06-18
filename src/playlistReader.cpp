@@ -67,8 +67,10 @@ void PlayListReader::setFileName(const QString &fn)
 {
 	/* read in the play list */
 	FILE *fd = fopen(fn.toLatin1().data(), "r");
-	if (fd < 0)
+	if (fd == NULL) {
 		perror("Open");
+		return;
+	}
 
 	last_frame_num = 0;
 	char buf[1024];

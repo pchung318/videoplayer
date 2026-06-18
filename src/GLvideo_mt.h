@@ -30,6 +30,7 @@
 #include <QObject>
 #include <QGLWidget>
 
+class QTimer;
 class GLvideo_rt;
 class GLfrontend_old;
 class VideoTransport;
@@ -54,7 +55,14 @@ private:
 	void resizeGL(int, int);
 	void paintEvent(QPaintEvent * event);
 	void resizeEvent(QResizeEvent * event);
+private slots:
+	void startRenderThread();
+	void renderFrame();
+
+private:
 	bool done_qt_glinit;
+	bool render_thread_started;
+	QTimer *render_timer;
 };
 
 #endif

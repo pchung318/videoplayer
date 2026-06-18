@@ -274,10 +274,11 @@ texture_font_new( texture_atlas_t * atlas,
     self->lcd_weights[3] = 0x40;
     self->lcd_weights[4] = 0x10;
 
-    /* Get font metrics at high resolution */
+    /* Get font metrics. Older freetype-gl scaled this by 100, but modern
+     * FreeType rejects the resulting extremely large character sizes. */
     FT_Library library;
     FT_Face face;
-    if( !texture_font_load_face( &library, self->filename, self->size*100, &face ) )
+    if( !texture_font_load_face( &library, self->filename, self->size, &face ) )
     {
         return self;
     }
@@ -299,9 +300,9 @@ texture_font_new( texture_atlas_t * atlas,
     }
 
     FT_Size_Metrics metrics = face->size->metrics; 
-    self->ascender = (metrics.ascender >> 6) / 100.0;
-    self->descender = (metrics.descender >> 6) / 100.0;
-    self->height = (metrics.height >> 6) / 100.0;
+    self->ascender = metrics.ascender >> 6;
+    self->descender = metrics.descender >> 6;
+    self->height = metrics.height >> 6;
     self->linegap = self->height - self->ascender + self->descender;
     FT_Done_Face( face );
     FT_Done_FreeType( library );

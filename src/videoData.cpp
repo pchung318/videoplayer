@@ -426,16 +426,15 @@ void convertPlanar16toPlanar8(PictureData<DataPtr>& pd)
 
   for (unsigned i = 0; i < pd.plane.size(); i++)
   {
-    uint8_t *src = (uint8_t *) pd.plane[i].data->ptr;
-    uint8_t *dst = src;
-    const uint8_t *end = src + pd.plane[i].length;
+    uint16_t *src = (uint16_t *) pd.plane[i].data->ptr;
+    uint8_t *dst = (uint8_t *) pd.plane[i].data->ptr;
+    const unsigned int npixels = pd.plane[i].length / 2;
 
     //convert the 16 bit source to 8 bit destination, in place
     //just throw away the LSBs
-    while (src < end)
+    for (unsigned int pixel = 0; pixel < npixels; pixel++)
     {
-      *dst++ = *src;
-      src += 2;
+      *dst++ = src[pixel] >> 8;
     }
   }
 

@@ -2,21 +2,22 @@ TEMPLATE = app
 macx: TARGET = Videoplayer
 
 QT += opengl
-CONFIG += thread console debug_and_release largefile
+CONFIG += thread console debug_and_release largefile c++11 sdk_no_version_check
 unix { CONFIG += link_pkgconfig }
+QMAKE_CXXFLAGS += -Wno-c++11-narrowing
 
 # enable or disable the optional features here
-DEFINES += WITH_OSD
+DEFINES += WITH_OSD=1
 
 include(local.pro)
 
 # source files
-HEADERS = mainwindow.h videoData.h readerInterface.h yuvReader.h frameQueue.h videoTransport.h videoTransportQT.h
-HEADERS += stats.h util.h version.h program_options_lite.h fileDialog.h playlistreader.h
+HEADERS = mainwindow.h videoData.h readerInterface.h yuvReader.h y4mReader.h frameQueue.h videoTransport.h videoTransportQT.h
+HEADERS += stats.h util.h version.h program_options_lite.h fileDialog.h playlistReader.h
 HEADERS += greyFrameReader.h
 
-SOURCES = main.cpp mainwindow.cpp videoData.cpp yuvReader.cpp frameQueue.cpp videoTransport.cpp
-SOURCES += stats.cpp util.cpp version.c program_options_lite.cpp fileDialog.cpp playlistreader.cpp
+SOURCES = main.cpp mainwindow.cpp videoData.cpp yuvReader.cpp y4mReader.cpp frameQueue.cpp videoTransport.cpp
+SOURCES += stats.cpp util.cpp version.c program_options_lite.cpp fileDialog.cpp playlistReader.cpp
 SOURCES += greyFrameReader.cpp
 
 # openGL video widget source files
@@ -32,7 +33,7 @@ HEADERS += GLfrontend_old.h
 SOURCES += GLfrontend_old.cpp
 
 
-contains(DEFINES, WITH_OSD) {
+contains(DEFINES, ^WITH_OSD(=.*)?$) {
   SOURCES += GLvideo_osd.cpp
   HEADERS += GLvideo_osd.h
 
@@ -77,16 +78,9 @@ link_pkgconfig {
   # override in local.pro by specifying CONFIG-=link_pkgconfig,
   # and then adding manual paths
   PKGCONFIG += glew
-  contains(DEFINES, WITH_OSD) {
+  contains(DEFINES, ^WITH_OSD(=.*)?$) {
     PKGCONFIG += freetype2
   }
-}
-
-macx {
-  #see http://developer.apple.com/qa/qa2007/qa1567.html
-  QMAKE_LFLAGS += -dylib_file \
-    /System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGL.dylib:\
-    /System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGL.dylib
 }
 
 win32 {
@@ -118,7 +112,7 @@ win32 {
 	exists($$GLEWDIR/include): INCLUDEPATH += $$GLEWDIR/include
 	else: message("$$GLEWDIR/include could not be found.  Carrying on regardless")
 
-	contains(DEFINES, WITH_OSD) {
+	contains(DEFINES, ^WITH_OSD(=.*)?$) {
 		#
 		# freetype
 		#

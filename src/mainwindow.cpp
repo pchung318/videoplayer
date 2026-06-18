@@ -54,7 +54,6 @@ MainWindow::MainWindow(GLvideo_params& vr_params, Qt_params& qt_params, VideoTra
 
 	gl_frontend->getOptimalDimensions(size_hint_w, size_hint_h);
 	setWindowTitle("VideoPlayer");
-	setFullScreen(qt_params.start_fullscreen);
 
 	//central widget is the threaded openGL video widget
 	//which pulls video from the videoRead
@@ -62,6 +61,9 @@ MainWindow::MainWindow(GLvideo_params& vr_params, Qt_params& qt_params, VideoTra
 	glvideo_mt = new GLvideo_mt(this, vt, vr_params, gl_frontend);
 
 	setCentralWidget(glvideo_mt);
+	if (!qt_params.start_fullscreen) {
+		resize(sizeHint());
+	}
 
 	//set up menus etc
 	createActions();

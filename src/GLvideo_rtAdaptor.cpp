@@ -25,6 +25,10 @@
  * ***** END LICENSE BLOCK ***** */
 
 #include <QGLWidget>
+#if QT_VERSION >= QT_VERSION_CHECK(5, 0, 0)
+# include <QThread>
+# include <QWindow>
+#endif
 #ifdef Q_WS_X11
 # include <QWidget>
 # include <QX11Info>
@@ -49,6 +53,16 @@ public:
 	}
 
 	void swapBuffers() {
+#if QT_VERSION >= QT_VERSION_CHECK(5, 0, 0)
+		QWindow *window = glw.windowHandle();
+		if (!window && glw.window()) {
+			window = glw.window()->windowHandle();
+		}
+		if (window && !window->isExposed()) {
+			QThread::msleep(5);
+			return;
+		}
+#endif
 		glw.swapBuffers();
 	}
 

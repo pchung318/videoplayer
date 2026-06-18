@@ -47,8 +47,8 @@ int VideoFileDialog::exec(QString& fileName, QString& fileType, int& width, int&
 	connect(this, SIGNAL(currentChanged(QString)), this, SLOT(selectionChanged(QString)));
 
 	QStringList filters;
-	filters << "All supported files (*.yuv *.i420 *.yv12 *.420p *.422p *.444p *.uyvy *.v210 *.v216 *.16p0 *.16p2 *.16p4 *.10p0 *.10p2 *.10p4 *.plst)"
-	        << "Y'CbCr video files (*.yuv *.i420 *.yv12 *.420p *.422p *.444p *.uyvy *.v210 *.v216 *.16p0 *.16p2 *.16p4 *.10p0 *.10p2 *.10p4)"
+	filters << "All supported files (*.y4m *.yuv *.i420 *.yv12 *.420p *.422p *.444p *.uyvy *.v210 *.v216 *.16p0 *.16p2 *.16p4 *.10p0 *.10p2 *.10p4 *.plst)"
+	        << "Y'CbCr video files (*.y4m *.yuv *.i420 *.yv12 *.420p *.422p *.444p *.uyvy *.v210 *.v216 *.16p0 *.16p2 *.16p4 *.10p0 *.10p2 *.10p4)"
 	        << "Playlist (*.plst)"
 	        << "All files (*)";
 	setNameFilters(filters);
@@ -143,4 +143,3 @@ void VideoFileDialog::selectionChanged(const QString& newName)
 			comboType->setCurrentIndex(indx);
 	}
 }
-

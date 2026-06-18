@@ -30,6 +30,7 @@
 
 #include <QtCore>
 #include <stdio.h>
+#include <stdlib.h>
 
 #include <GL/glew.h>
 
@@ -55,28 +56,85 @@
 
 #define DEBUG 0
 
+static void dumpFramebufferOnce(int width, int height)
+{
+	static bool dumped = false;
+	static int attempts = 0;
+	const char *path = getenv("VIDEOPLAYER_DUMP_FRAMEBUFFER");
+	if (dumped || !path || width <= 0 || height <= 0) {
+		return;
+	}
+	if ((width < 1000 || height < 500) && getenv("VIDEOPLAYER_DUMP_FRAMEBUFFER_FULLSCREEN")) {
+		return;
+	}
+	int skip = getenv("VIDEOPLAYER_DUMP_FRAMEBUFFER_SKIP")
+		? atoi(getenv("VIDEOPLAYER_DUMP_FRAMEBUFFER_SKIP")) : 0;
+	if (attempts++ < skip) {
+		return;
+	}
+	dumped = true;
+
+	unsigned char *pixels = (unsigned char *)malloc(width * height * 3);
+	if (!pixels) {
+		fprintf(stderr, "framebuffer dump: failed to allocate %d x %d RGB buffer\n", width, height);
+		return;
+	}
+
+	glPixelStorei(GL_PACK_ALIGNMENT, 1);
+	glReadBuffer(GL_BACK);
+	glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels);
+
+	FILE *fp = fopen(path, "wb");
+	if (!fp) {
+		perror("framebuffer dump fopen");
+		free(pixels);
+		return;
+	}
+
+	fprintf(fp, "P6\n%d %d\n255\n", width, height);
+	for (int y = height - 1; y >= 0; --y) {
+		fwrite(pixels + y * width * 3, 1, width * 3, fp);
+	}
+	fclose(fp);
+	free(pixels);
+	fprintf(stderr, "framebuffer dump: wrote %s (%dx%d)\n", path, width, height);
+}
+
 
 GLvideo_rt::GLvideo_rt(GLvideo_rtAdaptor *gl, VideoTransport *vt, GLvideo_params& params, GLfrontend_old* frontend)
 	: QThread()
+	, initialized(false)
+	, doRendering(false)
+	, viewport_width(1)
+	, viewport_height(1)
+	, fps_avg_period_actual(1)
+	, fps_avg_period_effective(1)
+	, fps_avg_period_effective_start(0)
+	, fps_avg_period_actual_start(0)
+	, fps_period_start(0)
 	, gl(gl)
 	, vt(vt)
 	, frontend(frontend)
+	, osd(NULL)
 	, params(params)
 {
 #ifdef WITH_OSD
 	osd = new GLvideo_osd(params);
-#else
-	osd = NULL;
 #endif
 }
 
 GLvideo_rt::~GLvideo_rt()
 {
-	doRendering = false;
+	stopRendering();
 	wait();
 #ifdef WITH_OSD
 	if(osd) delete osd;
 #endif
+}
+
+void GLvideo_rt::stopRendering()
+{
+	doRendering = false;
 }
 
 void GLvideo_rt::resizeViewport(int width, int height)
@@ -91,24 +149,27 @@ void GLvideo_rt::resizeViewport(int width, int height)
 
 void GLvideo_rt::run()
 {
-	Stats::Section& stats = Stats::getSection("OpenGL");
-
 	if (DEBUG)
 		printf("Starting renderthread\n");
+
+	init();
+
+	while (doRendering) {
+		renderFrame();
+	}
+}
+
+void GLvideo_rt::init()
+{
+	if (initialized) {
+		return;
+	}
+	initialized = true;
 
 	/* initialize the gl windowing adaptor */
 	gl->init();
 
 	frontend->resizeViewport(viewport_width, viewport_height);
-
-	//monitoring
-	QTime fps_timer;
-	QTime perfTimer; //performance timer for measuring indivdual processes during rendering
-	int fps_avg_period_actual = 1; /* used to caluclate actual display fps */
-	int fps_avg_period_effective = 1; /* used to calculate video fps */
-	int fps_avg_period_effective_start = 0;
-	int fps_avg_period_actual_start = 0;
-	int fps_period_start = 0;
 
 	doRendering = true;
 
@@ -141,63 +202,70 @@ void GLvideo_rt::run()
 	glClear(GL_COLOR_BUFFER_BIT);
 
 	fps_timer.start();
-
-	while (doRendering) {
-
-		perfTimer.start();
-		/* request the next frame.  videoData might not change if using repeats
-		 * or displaying fields */
-		/* advance the video transport to the next frame.
-		 * frames will be uploaded by GLactions called by the frontend */
-		bool is_new_frame_period = vt->advance();
-		VideoData* videoData = vt->getFrame(0);
-		ReaderInterface* videoData_io = vt->getReader(0);
-
-		perfTimer.restart();
-		frontend->render();
-		addStat(stats, "Frontend", perfTimer.elapsed(), "ms");
-
-#ifdef WITH_OSD
-		perfTimer.restart();
-
-		glViewport(0, 0, viewport_width, viewport_height);
-		glMatrixMode(GL_PROJECTION);
-			glLoadIdentity();
-			glOrtho(0, viewport_width, 0, viewport_height, -1, 1);
-		glMatrixMode(GL_MODELVIEW);
-
-		if (videoData_io && videoData) {
-			const QString& tmp = videoData_io->getCaption(videoData->frame_number);
-			params.caption = tmp;
-		}
-		if(osd && videoData) osd->render(viewport_width, viewport_height, videoData, params);
-
-		addStat(stats, "OSD", perfTimer.elapsed(), "ms");
-#endif
-
-		perfTimer.restart();
-		gl->swapBuffers();
-		addStat(stats, "SwapBuffers", perfTimer.elapsed(), "ms");
-
-		int fps_timer_time = fps_timer.elapsed();
-		if (is_new_frame_period && !(fps_avg_period_effective++ % 10)) {
-			addStat(stats, "VideoRate", 10e3/(fps_timer_time - fps_avg_period_effective_start), "Hz");
-			fps_avg_period_effective_start = fps_timer_time;
-		}
-		if (!(fps_avg_period_actual++ % 10)) {
-			addStat(stats, "VDURate", 10e3/(fps_timer_time - fps_avg_period_actual_start), "Hz");
-			fps_avg_period_actual_start = fps_timer_time;
-		}
-		//measure overall frame period
-		addStat(stats, "Interval", fps_timer_time - fps_period_start, "ms");
-		fps_period_start = fps_timer_time;
-
-		GLenum error;
-		const GLubyte* errStr;
-		if ((error = glGetError()) != GL_NO_ERROR) {
-			errStr = gluErrorString(error);
-			fprintf(stderr, "OpenGL Error: %s\n", errStr);
-		}
-	}
 }
 
+void GLvideo_rt::renderFrame()
+{
+	if (!doRendering) {
+		return;
+	}
+
+	Stats::Section& stats = Stats::getSection("OpenGL");
+	QTime perfTimer;
+
+	perfTimer.start();
+	/* request the next frame.  videoData might not change if using repeats
+	 * or displaying fields */
+	/* advance the video transport to the next frame.
+	 * frames will be uploaded by GLactions called by the frontend */
+	bool is_new_frame_period = vt->advance();
+	VideoData* videoData = vt->getFrame(0);
+	ReaderInterface* videoData_io = vt->getReader(0);
+
+	perfTimer.restart();
+	frontend->render();
+	addStat(stats, "Frontend", perfTimer.elapsed(), "ms");
+	dumpFramebufferOnce(viewport_width, viewport_height);
+
+#ifdef WITH_OSD
+	perfTimer.restart();
+
+	glViewport(0, 0, viewport_width, viewport_height);
+	glMatrixMode(GL_PROJECTION);
+		glLoadIdentity();
+		glOrtho(0, viewport_width, 0, viewport_height, -1, 1);
+	glMatrixMode(GL_MODELVIEW);
+
+	if (videoData_io && videoData) {
+		const QString& tmp = videoData_io->getCaption(videoData->frame_number);
+		params.caption = tmp;
+	}
+	if(osd && videoData) osd->render(viewport_width, viewport_height, videoData, params);
+
+	addStat(stats, "OSD", perfTimer.elapsed(), "ms");
+#endif
+
+	perfTimer.restart();
+	gl->swapBuffers();
+	addStat(stats, "SwapBuffers", perfTimer.elapsed(), "ms");
+
+	int fps_timer_time = fps_timer.elapsed();
+	if (is_new_frame_period && !(fps_avg_period_effective++ % 10)) {
+		addStat(stats, "VideoRate", 10e3/(fps_timer_time - fps_avg_period_effective_start), "Hz");
+		fps_avg_period_effective_start = fps_timer_time;
+	}
+	if (!(fps_avg_period_actual++ % 10)) {
+		addStat(stats, "VDURate", 10e3/(fps_timer_time - fps_avg_period_actual_start), "Hz");
+		fps_avg_period_actual_start = fps_timer_time;
+	}
+	//measure overall frame period
+	addStat(stats, "Interval", fps_timer_time - fps_period_start, "ms");
+	fps_period_start = fps_timer_time;
+
+	GLenum error;
+	const GLubyte* errStr;
+	if ((error = glGetError()) != GL_NO_ERROR) {
+		errStr = gluErrorString(error);
+		fprintf(stderr, "OpenGL Error: %s\n", errStr);
+	}
+}
